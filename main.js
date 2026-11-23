@@ -1135,22 +1135,28 @@ async function exportInvoiceFile() {
     toggleAppControls(productDatabase.length > 0, devBypassMode);
     renderCart();
     try {
-        // Every NEW invoice requires an online response, even if the header was recently synced.
         const verifiedAt = await syncTrueDate({ force: true });
-        if (!verifiedAt || !VietnamTime.now()) {
-            showStatus('Chưa xác minh được ngày Việt Nam từ Internet. Hóa đơn chưa được lưu; giỏ hàng vẫn giữ nguyên. Hãy kiểm tra kết nối và thử lại.', true);
-            return;
-        }
         if (currentCart !== cartBeforeCheck || productDatabase !== databaseBeforeCheck || JSON.stringify(currentCart) !== cartContents) {
             showStatus('Phiên hoặc giỏ hàng đã thay đổi trong lúc xác minh giờ. Vui lòng kiểm tra và xuất lại.', true);
             return;
         }
+        const fallback = verifiedAt && VietnamTime.now() ? null : VietnamTime.invoiceFallback();
+        const invoiceTime = fallback?.date ?? verifiedAt;
         const dateInput = document.getElementById('invoice-date');
-        const date = dateInput.dataset.edited === 'true' ? dateInput.value : VietnamTime.dateString(verifiedAt);
-        const timestamp = VietnamTime.invoiceTimestamp(date, verifiedAt);
+        const date = dateInput.dataset.edited === 'true' ? dateInput.value : VietnamTime.dateString(invoiceTime);
+        const timestamp = VietnamTime.invoiceTimestamp(date, invoiceTime);
         if (!timestamp) return showStatus('Vui lòng nhập Ngày Hóa Đơn hợp lệ!', true);
         const customerInfo = getCustomerInfo(date);
         if (!customerInfo.name.trim()) return showStatus('Vui lòng nhập Tên Khách Hàng!', true);
+        if (fallback) {
+            const displayTime = timestamp.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour12: false });
+            const proceed = window.confirm(
+                `Không xác minh được giờ Internet. Hóa đơn sẽ dùng ${fallback.source}.\n\n` +
+                `Ngày giờ hóa đơn: ${displayTime} (GMT+7). Vui lòng kiểm tra trước khi tiếp tục.\n\n` +
+                'Chọn OK để tiếp tục hoặc Hủy để giữ giỏ hàng và thử lại.'
+            );
+            if (!proceed) return;
+        }
 
         let hasDbProduct = false;
         let hasBypassProduct = false;
@@ -1173,7 +1179,7 @@ async function exportInvoiceFile() {
         const saveOnly = document.getElementById('save-invoice-only-check').checked;
         const previousInventory = JSON.parse(JSON.stringify(productDatabase));
         const exportLogEntry = {
-            id: exportedInvoicesLog.reduce((next, entry) => Math.max(next, entry.id + 1), verifiedAt.getTime()),
+            id: exportedInvoicesLog.reduce((next, entry) => Math.max(next, entry.id + 1), invoiceTime.getTime()),
             customerName: customerInfo.name, fileName,
             timestamp: timestamp.toISOString(), dataForExport,
             worksheetName: 'HoaDon', invoiceType

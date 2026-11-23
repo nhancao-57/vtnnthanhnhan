@@ -99,8 +99,9 @@ for (const badPayload of [
     });
 }
 
-test('failed fresh verification clears previously verified date instead of using a cached or device date', async () => {
+test('failed fresh verification clears the verified display and retains the last sample for invoice fallback', async () => {
     const h = clockHarness(); await h.run('VietnamTime.sync()');
+    h.advance(180000);
     h.context.fetch = async () => { throw new Error('offline'); };
     await assert.rejects(h.run('VietnamTime.sync({force:true})'));
     assert.equal(h.run('VietnamTime.now()'), null);
@@ -109,6 +110,19 @@ test('failed fresh verification clears previously verified date instead of using
     assert.equal(h.el('header-vietnam-time').textContent, '--:--:--');
     assert.equal(h.el('time-sync-status').dataset.state, 'error');
     assert.equal(h.el('time-sync-retry').disabled, false);
+    const fallback = h.run('VietnamTime.invoiceFallback()');
+    assert.equal(fallback.date.toISOString(), '2026-10-25T17:02:59.000Z');
+    assert.match(fallback.source, /TimeAPI.io/);
+});
+
+test('invoice fallback uses the device clock when the page has never synced', () => {
+    const h = clockHarness();
+    h.context.Date = class extends Date {
+        constructor() { super('2026-10-25T17:05:00Z'); }
+    };
+    const fallback = h.run('VietnamTime.invoiceFallback()');
+    assert.equal(fallback.date.toISOString(), '2026-10-25T17:05:00.000Z');
+    assert.equal(fallback.source, 'đồng hồ thiết bị');
 });
 
 test('old samples expire and background/sleep transitions invalidate the displayed date', async () => {

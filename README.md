@@ -39,9 +39,9 @@ See [the refinement review](REVIEW.md) for findings and verification limits.
 
 ## Internet time and invoice dates
 
-New invoices (including “save only”) require a fresh HTTPS time check before any sale, stock update, invoice history entry, or download is recorded. The date is calculated explicitly in `Asia/Ho_Chi_Minh` (GMT+7), regardless of the device clock or timezone. The date field is read-only; invoice creation derives its date directly from the verified timestamp rather than the field value. Excel positions, rounding, and other sales rules are unchanged.
+New invoices (including “save only”) attempt a fresh HTTPS time check before recording the sale. The default invoice date and time use `Asia/Ho_Chi_Minh` (GMT+7). Users can select a different invoice date.
 
-`vietnam-time.js` queries TimeAPI.io first and WorldTimeAPI as a fallback, with a five-second timeout for each service, response validation, and cache bypassing. If neither service verifies the time, invoice creation stops and keeps the cart intact. There is no device-date or persisted-date fallback. Existing invoice downloads retain their original date and remain available without a new time check.
+`vietnam-time.js` queries TimeAPI.io first and WorldTimeAPI as a fallback, with a five-second timeout for each service, response validation, and cache bypassing. If verification fails, the app shows the proposed invoice date and time and asks the user to proceed or cancel. It estimates the time from the latest successful sync on the current page plus elapsed time, or uses the device clock if that sample is unavailable. Canceling keeps the cart intact. Existing invoice downloads retain their original date and remain available without a new time check.
 
 Both headers show Vietnam internet time, verification status, and a retry button. The optional local clock shows that same internet instant in the user's timezone. Between checks, display clocks advance using a monotonic elapsed-time timer, with checks every minute and on return to the page. Samples expire after two minutes and are invalidated on background/offline transitions. New invoices always check again, even when the header is verified.
 

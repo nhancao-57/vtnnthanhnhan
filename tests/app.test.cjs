@@ -43,10 +43,11 @@ function harness(page = 'main.js', storage = new Map()) {
     const context = vm.createContext({
         document, console: { log() {}, warn() {}, error() {} }, Intl, Date, Uint8Array,
         setTimeout: cb => timers.push(cb), clearTimeout() {}, setInterval() {}, queueMicrotask,
-        window: { matchMedia: () => ({ matches: false }), addEventListener() {} },
+        window: { matchMedia: () => ({ matches: false }), addEventListener() {}, confirm: () => false },
         VietnamTime: {
             start() {}, render() {},
             invoiceTimestamp,
+            invoiceFallback: () => ({ date: new Date('2026-10-25T17:00:01Z'), source: 'đồng hồ thiết bị' }),
             now: () => new Date('2026-10-25T10:00:00Z'),
             fileDate: () => '2026-10-25',
             sync: async () => new Date('2026-10-25T10:00:00Z'),
@@ -182,7 +183,7 @@ test('clearing the invoice date leaves the cart intact and blocks saving', async
     assert.equal(h.run('currentCart.length'), 1);
 });
 
-test('unavailable internet time blocks both download and save-only without mutating the sale', async () => {
+test('declining fallback time leaves the sale untouched for download and save-only', async () => {
     for (const saveOnly of [true, false]) {
         const h = harness(); h.run(seed);
         h.el('save-invoice-only-check').checked = saveOnly;
@@ -196,6 +197,30 @@ test('unavailable internet time blocks both download and save-only without mutat
         assert.equal(h.downloads.length, 0);
         assert.equal(h.run('invoiceExportPending'), false);
         assert.equal(h.el('main-app-controls').disabled, false);
+    }
+});
+
+test('accepting fallback time saves the invoice with the Vietnam date and downloads only when requested', async () => {
+    for (const saveOnly of [true, false]) {
+        const h = harness(); h.run(seed);
+        h.el('save-invoice-only-check').checked = saveOnly;
+        h.context.VietnamTime.sync = async () => { throw new Error('offline'); };
+        let warning;
+        h.context.window.confirm = message => {
+            warning = message;
+            assert.equal(h.storage.size, 0);
+            return true;
+        };
+        await h.run('exportInvoiceFile()');
+        assert.match(warning, /đồng hồ thiết bị/);
+        assert.match(warning, /GMT\+7/);
+        const entry = h.run('exportedInvoicesLog[0]');
+        assert.equal(entry.timestamp, '2026-10-25T17:00:01.000Z');
+        assert.equal(entry.dataForExport[1][1], '26/10/2026');
+        assert.ok(entry.fileName.endsWith('_2026-10-26.xlsx'));
+        assert.equal(h.run('productDatabase[0].stock'), 6);
+        assert.equal(h.run('currentCart.length'), 0);
+        assert.equal(h.downloads.length, saveOnly ? 0 : 1);
     }
 });
 

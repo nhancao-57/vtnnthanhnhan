@@ -1,5 +1,4 @@
-// All current business dates originate from HTTPS time responses, never Date.now().
-// performance.now() only measures elapsed time between checks; it is not a wall clock.
+// Verified time comes from HTTPS. Invoice export can explicitly accept an unverified fallback.
 const VietnamTime = (() => {
     const ZONE = 'Asia/Ho_Chi_Minh';
     const MAX_AGE_MS = 120000;
@@ -10,6 +9,7 @@ const VietnamTime = (() => {
     const dateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
     const clockFormatter = new Intl.DateTimeFormat('vi-VN', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
     let sample = null;
+    let lastSuccessfulSample = null;
     let pending = null;
     let pendingGeneration = 0;
     let state = 'idle';
@@ -26,6 +26,19 @@ const VietnamTime = (() => {
         const elapsed = performance.now() - sample.receivedAt;
         if (elapsed < 0 || elapsed > MAX_AGE_MS) return null;
         return new Date(sample.epoch + elapsed);
+    }
+
+    function invoiceFallback() {
+        if (lastSuccessfulSample) {
+            const elapsed = performance.now() - lastSuccessfulSample.receivedAt;
+            if (elapsed >= 0) {
+                return {
+                    date: new Date(lastSuccessfulSample.epoch + elapsed),
+                    source: `giờ ước tính từ lần đồng bộ gần nhất (${lastSuccessfulSample.source})`
+                };
+            }
+        }
+        return { date: new Date(), source: 'đồng hồ thiết bị' };
     }
 
     function invoiceTimestamp(date, verifiedAt) {
@@ -72,11 +85,11 @@ const VietnamTime = (() => {
             label.dataset.state = status;
             const message = status === 'syncing' ? 'Đang xác minh giờ VN…'
                 : status === 'verified' ? `Giờ VN đã xác minh · ${sample.source}`
-                : status === 'error' ? 'Lỗi giờ Internet · Chưa thể lưu / xuất HĐ mới'
-                : 'Cần xác minh giờ trước khi lập HĐ';
+                : status === 'error' ? 'Lỗi giờ Internet · Có thể xác nhận dùng giờ dự phòng'
+                : 'Đang chờ xác minh giờ Internet';
             label.title = status === 'verified' ? `Đã xác minh giờ Việt Nam (GMT+7) qua ${sample.source}`
                 : status === 'syncing' ? 'Đang xác minh giờ Việt Nam qua Internet'
-                : 'Cần xác minh giờ Internet trước khi lưu hoặc xuất hóa đơn mới';
+                : 'Nếu không xác minh được giờ Internet, bạn có thể xác nhận dùng giờ dự phòng khi lưu hoặc xuất hóa đơn.';
             if (label.textContent !== message) label.textContent = message;
         }
         if (retry) retry.disabled = state === 'syncing';
@@ -130,6 +143,7 @@ const VietnamTime = (() => {
                     const result = await requestTime(provider);
                     if (requestGeneration !== generation) throw new Error('Time check interrupted');
                     sample = result;
+                    lastSuccessfulSample = result;
                     state = 'verified';
                     return now();
                 } catch (error) {
@@ -169,5 +183,5 @@ const VietnamTime = (() => {
         refresh();
     }
 
-    return { now, dateString, invoiceTimestamp, fileDate, sync, render, start };
+    return { now, dateString, invoiceTimestamp, invoiceFallback, fileDate, sync, render, start };
 })();
