@@ -30,7 +30,7 @@ function clockHarness() {
     const context = vm.createContext({
         Date: UntrustedDeviceDate, Intl, AbortController,
         performance: { now: () => elapsed },
-        crypto: { randomUUID: () => `nonce-${++nonce}` },
+        crypto: { getRandomValues: values => values.fill(++nonce) },
         setTimeout: fn => { timeouts.set(++timerId, fn); return timerId; },
         clearTimeout: id => timeouts.delete(id), setInterval() {},
         document, window: { addEventListener: (type, fn) => { events[type] = fn; } },
@@ -95,9 +95,23 @@ for (const badPayload of [
         await h.run('VietnamTime.sync({force:true})');
         assert.equal(count, 2);
         assert.equal(h.el('invoice-date').value, '2026-10-26');
-        assert.ok(h.el('time-sync-status').textContent.includes('WorldTimeAPI'));
+        assert.ok(h.el('time-sync-status').textContent.includes('Time.Now'));
     });
 }
+
+test('a failed primary request falls back to the Time.Now endpoint without randomUUID', async () => {
+    const h = clockHarness();
+    h.context.fetch = async (url, options) => {
+        h.requests.push({ url, options });
+        if (h.requests.length === 1) throw new TypeError('Failed to fetch');
+        return { ok: true, json: async () => ({ timezone: 'Asia/Ho_Chi_Minh', datetime: '2026-10-26T00:00:01.125+07:00' }) };
+    };
+    const verified = await h.run('VietnamTime.sync()');
+    assert.equal(verified.toISOString(), '2026-10-25T17:00:01.125Z');
+    const fallbackUrl = new URL(h.requests[1].url);
+    assert.equal(fallbackUrl.origin + fallbackUrl.pathname, 'https://time.now/developer/api/timezone/Asia/Ho_Chi_Minh');
+    assert.ok(fallbackUrl.searchParams.get('cb'));
+});
 
 test('failed fresh verification clears the verified display and retains the last sample for invoice fallback', async () => {
     const h = clockHarness(); await h.run('VietnamTime.sync()');

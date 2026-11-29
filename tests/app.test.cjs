@@ -158,7 +158,7 @@ test('invoice export combines the selected date with synced Vietnam time without
         static now() { throw new Error('Device clock read'); }
     };
     h.context.performance = { now: () => 0 };
-    h.context.crypto = { randomUUID: () => 'test-request' };
+    h.context.crypto = { getRandomValues: values => values.fill(1) };
     h.context.AbortController = AbortController;
     h.context.fetch = async () => ({ ok: true, json: async () => ({ timeZone: 'Asia/Ho_Chi_Minh', dateTime: '2026-10-26T00:01:00.125' }) });
     h.run(timeSource);

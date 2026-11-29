@@ -4,7 +4,7 @@ const VietnamTime = (() => {
     const MAX_AGE_MS = 120000;
     const providers = [
         { name: 'TimeAPI.io', url: 'https://timeapi.io/api/Time/current/zone?timeZone=Asia/Ho_Chi_Minh', field: 'dateTime', zone: 'timeZone', unzoned: true },
-        { name: 'WorldTimeAPI', url: 'https://worldtimeapi.org/api/timezone/Asia/Ho_Chi_Minh', field: 'datetime', zone: 'timezone', unzoned: false }
+        { name: 'Time.Now', url: 'https://time.now/developer/api/timezone/Asia/Ho_Chi_Minh', field: 'datetime', zone: 'timezone', unzoned: false }
     ];
     const dateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
     const clockFormatter = new Intl.DateTimeFormat('vi-VN', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -114,7 +114,9 @@ const VietnamTime = (() => {
         try {
             // A random nonce bypasses intermediary caches without trusting the device's date.
             const separator = provider.url.includes('?') ? '&' : '?';
-            const response = await fetch(`${provider.url}${separator}cb=${crypto.randomUUID()}`, {
+            // getRandomValues is also available outside secure contexts.
+            const nonce = crypto.getRandomValues(new Uint32Array(4)).join('-');
+            const response = await fetch(`${provider.url}${separator}cb=${nonce}`, {
                 cache: 'no-store', credentials: 'omit', signal: controller.signal
             });
             if (!response.ok) throw new Error(`Time service HTTP ${response.status}`);
