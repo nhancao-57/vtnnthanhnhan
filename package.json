@@ -6,6 +6,7 @@
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.1.18",
+    "@tauri-apps/cli": "^2.13.0",
     "tailwindcss": "^4.1.18"
   }
 }
