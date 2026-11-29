@@ -9,7 +9,7 @@ const VietnamTime = (() => {
     const dateFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
     const clockFormatter = new Intl.DateTimeFormat('vi-VN', { timeZone: ZONE, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
     let sample = null;
-    let lastSuccessfulSample = null;
+    let useDeviceClock = false;
     let pending = null;
     let pendingGeneration = 0;
     let state = 'idle';
@@ -29,15 +29,6 @@ const VietnamTime = (() => {
     }
 
     function invoiceFallback() {
-        if (lastSuccessfulSample) {
-            const elapsed = performance.now() - lastSuccessfulSample.receivedAt;
-            if (elapsed >= 0) {
-                return {
-                    date: new Date(lastSuccessfulSample.epoch + elapsed),
-                    source: `giờ ước tính từ lần đồng bộ gần nhất (${lastSuccessfulSample.source})`
-                };
-            }
-        }
         return { date: new Date(), source: 'đồng hồ thiết bị' };
     }
 
@@ -72,7 +63,8 @@ const VietnamTime = (() => {
     }
 
     function render() {
-        const date = now();
+        const verifiedDate = now();
+        const date = verifiedDate ?? (useDeviceClock ? invoiceFallback().date : null);
         const label = document.getElementById('time-sync-status');
         const retry = document.getElementById('time-sync-retry');
         const dateInput = document.getElementById('invoice-date');
@@ -81,15 +73,15 @@ const VietnamTime = (() => {
             if (dateInput.value !== value) dateInput.value = value;
         }
         if (label) {
-            const status = state === 'syncing' ? 'syncing' : date ? 'verified' : state === 'error' ? 'error' : 'waiting';
+            const status = useDeviceClock ? 'error' : state === 'syncing' ? 'syncing' : verifiedDate ? 'verified' : 'waiting';
             label.dataset.state = status;
-            const message = status === 'syncing' ? 'Đang xác minh giờ VN…'
+            const message = useDeviceClock ? 'Không xác minh được giờ Internet · Đang dùng giờ thiết bị (GMT+7)'
+                : status === 'syncing' ? 'Đang xác minh giờ VN…'
                 : status === 'verified' ? `Giờ VN đã xác minh · ${sample.source}`
-                : status === 'error' ? 'Lỗi giờ Internet · Có thể xác nhận dùng giờ dự phòng'
                 : 'Đang chờ xác minh giờ Internet';
             label.title = status === 'verified' ? `Đã xác minh giờ Việt Nam (GMT+7) qua ${sample.source}`
                 : status === 'syncing' ? 'Đang xác minh giờ Việt Nam qua Internet'
-                : 'Nếu không xác minh được giờ Internet, bạn có thể xác nhận dùng giờ dự phòng khi lưu hoặc xuất hóa đơn.';
+                : 'Khi không xác minh được giờ Internet, app dùng đồng hồ thiết bị và hiển thị theo giờ Việt Nam (GMT+7).';
             if (label.textContent !== message) label.textContent = message;
         }
         if (retry) retry.disabled = state === 'syncing';
@@ -98,7 +90,7 @@ const VietnamTime = (() => {
         setText('current-time-display', date ? clockFormatter.format(date) : '--:--:--');
         setText('header-vietnam-time', date ? clockFormatter.format(date) : '--:--:--');
         setText('current-date-display', date ? date.toLocaleDateString('vi-VN', { timeZone: ZONE }) : '--/--/----');
-        // The optional local display uses the same internet instant, in the user's timezone.
+        // The optional local display shows the same instant in the device's timezone.
         setText('local-time-display', date ? date.toLocaleTimeString('vi-VN', { hour12: false }) : '--:--:--');
         setText('local-date-display', date ? date.toLocaleDateString('vi-VN') : '--/--/----');
         const quarter = document.getElementById('financial-quarter-display');
@@ -141,19 +133,23 @@ const VietnamTime = (() => {
         render();
         pending = (async () => {
             for (const provider of providers) {
+                if (window.navigator?.onLine === false) break;
                 try {
                     const result = await requestTime(provider);
                     if (requestGeneration !== generation) throw new Error('Time check interrupted');
                     sample = result;
-                    lastSuccessfulSample = result;
+                    useDeviceClock = false;
                     state = 'verified';
                     return now();
                 } catch (error) {
                     if (requestGeneration !== generation) break;
                 }
             }
-            sample = null;
-            state = 'error';
+            if (requestGeneration === generation) {
+                sample = null;
+                useDeviceClock = true;
+                state = 'idle';
+            }
             throw new Error('Không xác minh được ngày Việt Nam từ Internet. Vui lòng kiểm tra kết nối và thử lại.');
         })();
         try { return await pending; }
@@ -178,7 +174,7 @@ const VietnamTime = (() => {
         });
         window.addEventListener('focus', refresh);
         window.addEventListener('pageshow', event => { if (event.persisted) { invalidate(); refresh(); } });
-        window.addEventListener('offline', () => { invalidate(); state = 'error'; render(); });
+        window.addEventListener('offline', () => { useDeviceClock = true; invalidate(); });
         window.addEventListener('online', refresh);
         setInterval(render, 1000);
         setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 60000);

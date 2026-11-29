@@ -9,7 +9,7 @@ npm test
 ```
 
 On Windows PowerShell with script execution disabled, use `npm.cmd` instead of `npm`.
-`npm run dev:css` watches stylesheet changes. Both pages load SheetJS from their existing CDNs; the reporting page also loads Chart.js. A connected browser is needed for visual checks.
+`npm run dev:css` watches stylesheet changes. The sales page bundles SheetJS 0.20.1 for offline Excel exports. The reporting page loads SheetJS and Chart.js from CDNs. Desktop packaging must copy `sheetjs.xlsx.min.js` and `sheetjs.LICENSE.txt` into the frontend distribution alongside `index.html`.
 
 ## Preserved spreadsheet contracts
 
@@ -33,7 +33,7 @@ The worker revalidates static assets against the network and falls back to cache
 
 The host must serve the built files over HTTPS, serve `service-worker.js` with a JavaScript content type, and revalidate HTML, the worker, and unversioned JS/CSS (for example, `Cache-Control: no-cache`). Avoid immutable/long-lived CDN caching for these URLs; purge stale CDN responses when deploying. Publish a complete release together. The manifest's launch URL, scope, and icons resolve relative to the app directory, including subdirectory hosting.
 
-Only this app's static assets are cached; external spreadsheet/chart libraries and time APIs are not. Offline shell loading is therefore **not** a guarantee that imports, exports, charts, or new invoices work offline. Cache cleanup is scoped to the app directory so a second installation on the same origin is not cleared. Older, unscoped `invoice-app-v*` caches are left intact because their owning directory cannot be established safely.
+The service worker caches the sales page's bundled Excel library for offline invoice exports after the updated app assets have been installed. The reporting page's CDN libraries require network access on a cold load. Cache cleanup is scoped to the app directory so a second installation on the same origin is not cleared. Older, unscoped `invoice-app-v*` caches are left intact because their owning directory cannot be established safely.
 
 See [the refinement review](REVIEW.md) for findings and verification limits.
 
@@ -41,8 +41,8 @@ See [the refinement review](REVIEW.md) for findings and verification limits.
 
 New invoices (including “save only”) attempt a fresh HTTPS time check before recording the sale. The default invoice date and time use `Asia/Ho_Chi_Minh` (GMT+7). Users can select a different invoice date.
 
-`vietnam-time.js` queries TimeAPI.io first and uses [World Time API by Time.Now](https://time.now) as a fallback. Each request has a five-second timeout, response validation, and cache bypassing. If verification fails, the app shows the proposed invoice date and time and asks the user to proceed or cancel. It estimates the time from the latest successful sync on the current page plus elapsed time, or uses the device clock if that sample is unavailable. Canceling keeps the cart intact. Existing invoice downloads retain their original date and remain available without a new time check.
+`vietnam-time.js` queries TimeAPI.io first and uses [World Time API by Time.Now](https://time.now) as a fallback. Each request has a five-second timeout, response validation, and cache bypassing. If verification fails or the browser is offline, the app labels the device clock as the time source and automatically fills the invoice date in Vietnam time. Saving or exporting shows the proposed date and time for confirmation. The Excel invoice date matches the form, and the full timestamp is stored in invoice history. Canceling keeps the cart intact.
 
-Both headers show Vietnam internet time, verification status, and a retry button. The optional local clock shows that same internet instant in the user's timezone. Between checks, display clocks advance using a monotonic elapsed-time timer, with checks every minute and on return to the page. Samples expire after two minutes and are invalidated on background/offline transitions. New invoices always check again, even when the header is verified.
+Both headers show Vietnam time, the current time source, and a retry button. The optional local clock shows the same instant in the device's timezone. Verified time advances using a monotonic elapsed-time timer between checks. Samples expire after two minutes and are invalidated on background or offline transitions. Successful synchronization restores internet time and updates the automatic invoice date. Dates entered by the user are preserved.
 
 Historical reports and session backups remain downloadable without time verification. In that case their filenames use `ChuaXacMinhNgay` (date unverified), and backup timestamp metadata is `null`, rather than using the device date. Recorded invoice dates inside reports are preserved.

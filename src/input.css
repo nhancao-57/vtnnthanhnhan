@@ -2,6 +2,8 @@
 @source "../index.html";
 @source "../tong-hop.html";
 @source "../main.js";
+@source not "../sheetjs.xlsx.min.js";
+@source not "../sheetjs.LICENSE.txt";
 
 /* 1. SETUP DARK MODE (Class Strategy) */
 @variant dark (&:where(.dark, .dark *));

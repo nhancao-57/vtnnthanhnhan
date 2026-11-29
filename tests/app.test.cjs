@@ -201,14 +201,20 @@ test('declining fallback time leaves the sale untouched for download and save-on
 });
 
 test('accepting fallback time saves the invoice with the Vietnam date and downloads only when requested', async () => {
+    const xlsx = require('../sheetjs.xlsx.min.js');
     for (const saveOnly of [true, false]) {
         const h = harness(); h.run(seed);
+        h.context.XLSX = {
+            ...xlsx,
+            writeFile: (book, name) => h.downloads.push({ bytes: xlsx.write(book, { bookType: 'xlsx', type: 'buffer' }), name })
+        };
         h.el('save-invoice-only-check').checked = saveOnly;
         h.context.VietnamTime.sync = async () => { throw new Error('offline'); };
         let warning;
         h.context.window.confirm = message => {
             warning = message;
             assert.equal(h.storage.size, 0);
+            assert.equal(h.el('invoice-date').value, '2026-10-26');
             return true;
         };
         await h.run('exportInvoiceFile()');
@@ -221,6 +227,12 @@ test('accepting fallback time saves the invoice with the Vietnam date and downlo
         assert.equal(h.run('productDatabase[0].stock'), 6);
         assert.equal(h.run('currentCart.length'), 0);
         assert.equal(h.downloads.length, saveOnly ? 0 : 1);
+        if (!saveOnly) {
+            const [download] = h.downloads;
+            const book = xlsx.read(download.bytes);
+            assert.equal(book.Sheets.HoaDon.B2.v, '26/10/2026');
+            assert.equal(download.name, entry.fileName);
+        }
     }
 });
 

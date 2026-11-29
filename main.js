@@ -1144,6 +1144,7 @@ async function exportInvoiceFile() {
         const invoiceTime = fallback?.date ?? verifiedAt;
         const dateInput = document.getElementById('invoice-date');
         const date = dateInput.dataset.edited === 'true' ? dateInput.value : VietnamTime.dateString(invoiceTime);
+        if (dateInput.dataset.edited !== 'true') dateInput.value = date;
         const timestamp = VietnamTime.invoiceTimestamp(date, invoiceTime);
         if (!timestamp) return showStatus('Vui lòng nhập Ngày Hóa Đơn hợp lệ!', true);
         const customerInfo = getCustomerInfo(date);

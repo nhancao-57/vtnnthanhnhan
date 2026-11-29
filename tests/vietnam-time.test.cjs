@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 
-function clockHarness() {
+function clockHarness({ deviceTime } = {}) {
     let elapsed = 0;
     const elements = new Map();
     const requests = [];
@@ -14,7 +14,8 @@ function clockHarness() {
     // Any accidental device-wall-clock read fails the test immediately.
     class UntrustedDeviceDate extends Date {
         constructor(...args) {
-            if (!args.length) throw new Error('Device clock must not be read');
+            if (!args.length && !deviceTime) throw new Error('Device clock must not be read');
+            if (!args.length) args.push(deviceTime + elapsed);
             super(...args);
         }
         static now() { throw new Error('Device clock must not be read'); }
@@ -113,20 +114,27 @@ test('a failed primary request falls back to the Time.Now endpoint without rando
     assert.ok(fallbackUrl.searchParams.get('cb'));
 });
 
-test('failed fresh verification clears the verified display and retains the last sample for invoice fallback', async () => {
-    const h = clockHarness(); await h.run('VietnamTime.sync()');
+test('failed verification fills the date and clock from the device and recovers after retry', async () => {
+    const h = clockHarness({ deviceTime: Date.parse('2026-11-30T17:00:01Z') });
+    await h.run('VietnamTime.sync()');
     h.advance(180000);
+    const onlineFetch = h.context.fetch;
     h.context.fetch = async () => { throw new Error('offline'); };
     await assert.rejects(h.run('VietnamTime.sync({force:true})'));
     assert.equal(h.run('VietnamTime.now()'), null);
-    assert.equal(h.el('invoice-date').value, '');
-    assert.equal(h.el('current-time-display').textContent, '--:--:--');
-    assert.equal(h.el('header-vietnam-time').textContent, '--:--:--');
+    assert.equal(h.el('invoice-date').value, '2026-12-01');
+    assert.equal(h.el('current-time-display').textContent, '00:03:01');
+    assert.equal(h.el('header-vietnam-time').textContent, '00:03:01');
     assert.equal(h.el('time-sync-status').dataset.state, 'error');
+    assert.match(h.el('time-sync-status').textContent, /giờ thiết bị/);
     assert.equal(h.el('time-sync-retry').disabled, false);
     const fallback = h.run('VietnamTime.invoiceFallback()');
-    assert.equal(fallback.date.toISOString(), '2026-10-25T17:02:59.000Z');
-    assert.match(fallback.source, /TimeAPI.io/);
+    assert.equal(fallback.date.toISOString(), '2026-11-30T17:03:01.000Z');
+    assert.match(fallback.source, /đồng hồ thiết bị/);
+    h.context.fetch = onlineFetch;
+    await h.run('VietnamTime.sync({force:true})');
+    assert.equal(h.el('invoice-date').value, '2026-10-25');
+    assert.equal(h.el('time-sync-status').dataset.state, 'verified');
 });
 
 test('invoice fallback uses the device clock when the page has never synced', () => {
@@ -137,6 +145,16 @@ test('invoice fallback uses the device clock when the page has never synced', ()
     const fallback = h.run('VietnamTime.invoiceFallback()');
     assert.equal(fallback.date.toISOString(), '2026-10-25T17:05:00.000Z');
     assert.equal(fallback.source, 'đồng hồ thiết bị');
+});
+
+test('offline startup fills the date without waiting for network requests', async () => {
+    const h = clockHarness({ deviceTime: Date.parse('2026-10-25T17:00:01Z') });
+    h.context.window.navigator = { onLine: false };
+    h.run('VietnamTime.start()');
+    await assert.rejects(h.run('VietnamTime.sync()'));
+    assert.equal(h.requests.length, 0);
+    assert.match(h.el('time-sync-status').textContent, /giờ thiết bị/);
+    assert.equal(h.el('invoice-date').value, '2026-10-26');
 });
 
 test('old samples expire and background/sleep transitions invalidate the displayed date', async () => {
@@ -178,7 +196,7 @@ test('unverified report/backup filenames never use a device date', async () => {
 });
 
 test('hung requests time out and release the retry button after both providers fail', async () => {
-    const h = clockHarness();
+    const h = clockHarness({ deviceTime: Date.parse('2026-10-25T17:00:01Z') });
     let calls = 0;
     h.context.fetch = (url, { signal }) => {
         calls++;
@@ -193,5 +211,5 @@ test('hung requests time out and release the retry button after both providers f
     await rejected;
     assert.equal(h.timeouts.size, 0);
     assert.equal(h.el('time-sync-retry').disabled, false);
-    assert.equal(h.el('invoice-date').value, '');
+    assert.equal(h.el('invoice-date').value, '2026-10-26');
 });
